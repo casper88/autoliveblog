@@ -39,7 +39,7 @@ def main() -> int:
     model = WhisperModel(args.model, device="cpu", compute_type="int8")
 
     print("解析直播串流網址…", flush=True)
-    stream_url, info = ytdl.get_live_audio_url(args.url)
+    stream_url, _video_url, info = ytdl.get_live_audio_url(args.url)
     (out_dir / "stream_info.txt").write_text(
         f"{info.get('title', '')}\n{args.url}\n", encoding="utf-8")
     print(f"直播:{info.get('title', '')}", flush=True)

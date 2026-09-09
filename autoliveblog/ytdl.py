@@ -1,4 +1,4 @@
-﻿"""yt-dlp 封裝:影片資訊、字幕、音訊下載、直播串流網址。"""
+"""yt-dlp 封裝:影片資訊、字幕、音訊下載、直播串流網址。"""
 import random
 import tempfile
 import threading
@@ -8,6 +8,7 @@ from pathlib import Path
 import yt_dlp
 
 from . import config
+from .i18n import t
 
 SUB_LANGS = ["zh-TW", "zh-Hant", "zh", "zh-Hans", "en", "ja"]
 
@@ -109,24 +110,51 @@ def download_audio(url: str, out_dir: Path,
 
 def get_live_audio_url(url: str,
                        cookies_from_browser: str | None = None,
-                       want_video: bool = False) -> tuple[str, dict]:
-    """取得直播的串流網址。預設優先純音訊;want_video=True 時
-    選低解析度的影音混流(供畫面截圖用)。"""
-    opts = _base_opts(cookies_from_browser) | {
-        "format": "best[height<=480]/best" if want_video else "bestaudio/best",
-    }
+                       want_video: bool = False
+                       ) -> tuple[str, str | None, dict]:
+    """取得直播的串流網址,回傳 (音訊網址, 影像網址, info)。
+
+    影像網址的三種可能:
+    - 與音訊網址相同 → 這是影音混流,ffmpeg 一路輸入就夠
+    - 與音訊網址不同 → 只有分離的 adaptive 格式,截圖要另開一路輸入
+    - None → 這個直播沒有影像可抓,呼叫端要自己關掉截圖
+    """
+    if want_video:
+        # 一定要留分離格式的退路:YouTube 有越來越多直播(例如發表會)
+        # 只提供 audio only / video only 的 adaptive 格式,一個混流都沒有。
+        # 舊寫法 "best[height<=480]/best" 的 best 依定義是「單檔含影音」,
+        # 在這種直播上整串落空,整個任務會以 Requested format is not available 收場。
+        fmt = ("best[height<=480]/best/"
+               "bestvideo[height<=480]+bestaudio/bestvideo+bestaudio/"
+               "bestaudio")
+    else:
+        fmt = "bestaudio/best"
+    opts = _base_opts(cookies_from_browser) | {"format": fmt}
     _throttle()
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
-    stream_url = info.get("url")
-    # 若解析成影像+音訊分離的格式,優先挑有音軌的那一路
-    for fmt in info.get("requested_formats") or []:
-        if fmt.get("acodec") not in (None, "none"):
-            stream_url = fmt.get("url")
-            break
-    if not stream_url:
-        raise RuntimeError("無法取得直播串流網址")
-    return stream_url, info
+
+    # 判別要看 vcodec:純音訊軌的 vcodec 一定是 "none",而它的 acodec 常常是
+    # None(代表「未知」而非「沒有」)—— 拿 acodec 當條件會把音訊軌整個濾掉。
+    no_video = lambda f: f.get("vcodec") in (None, "none")
+    audio_url = video_url = None
+    reqs = info.get("requested_formats") or []
+    if reqs:
+        # 影音分離:兩路網址各自取出
+        for f in reqs:
+            if no_video(f):
+                audio_url = audio_url or f.get("url")
+            else:
+                video_url = video_url or f.get("url")
+        # 極少數情況下合併的兩路都帶音訊,退而求其次直接用第一路
+        audio_url = audio_url or reqs[0].get("url")
+    else:
+        audio_url = info.get("url")
+        if info.get("vcodec") != "none":
+            video_url = audio_url          # 混流,同一路
+    if not audio_url:
+        raise RuntimeError(t("run.no_stream_url"))
+    return audio_url, (video_url if want_video else None), info
 
 
 def make_temp_dir(prefix: str) -> Path:

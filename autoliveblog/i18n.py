@@ -309,6 +309,9 @@ EN: dict[str, str] = {
                             "aborted (this enclosure may be an endless stream)"),
     "run.download_timeout": ("The download went past the {mins} minute limit "
                              "and was aborted"),
+    "run.no_stream_url": "Could not get a stream URL for this live stream",
+    "run.no_video_track": ("This live stream offers no video track, so frame "
+                           "capture is off; audio summaries continue."),
 
     # ---- ai engines ----
     # 注意:AutoSummarizer 是用「錯誤訊息的文字」判斷要不要切換備援引擎
@@ -627,6 +630,8 @@ ZH_TW: dict[str, str] = {
     "run.audio_limit_hit": ("音檔超過 {limit} MB 上限,已中止下載"
                             "(這個 enclosure 可能是無限長的串流)"),
     "run.download_timeout": "下載超過 {mins} 分鐘上限,已中止",
+    "run.no_stream_url": "無法取得這個直播的串流網址",
+    "run.no_video_track": "這個直播沒有可用的影像軌,已關閉截圖;音訊總結照常進行。",
 
     # ---- AI 引擎 ----
     # 這裡的英文專有名詞不要亂動,原因見 EN 目錄同段落的註解

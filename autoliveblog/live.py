@@ -27,12 +27,25 @@ def _fmt_elapsed(seconds: int) -> str:
 
 
 def _start_ffmpeg(stream_url: str, out_dir: Path, start_index: int,
-                  chunk_seconds: int, frames_interval: int = 0) -> subprocess.Popen:
+                  chunk_seconds: int, frames_interval: int = 0,
+                  video_url: str | None = None) -> subprocess.Popen:
+    # 只有影音混流的直播,影像就在 stream_url 這一路裡;
+    # 只提供分離 adaptive 格式的直播,影像得另外開第二路輸入
+    second_input = video_url if (video_url and video_url != stream_url) else None
+    reconnect = ["-reconnect", "1", "-reconnect_streamed", "1",
+                 "-reconnect_delay_max", "30"]
     cmd = [
         config.FFMPEG, "-hide_banner", "-loglevel", "warning", "-nostdin",
-        "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "30",
-        "-i", stream_url,
-        "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "48k",
+        *reconnect, "-i", stream_url,
+    ]
+    if second_input:
+        cmd += [*reconnect, "-i", second_input]
+    cmd += ["-vn"]
+    if second_input:
+        # 兩路輸入時不能靠自動選軌,音訊必須明確指定第一路
+        cmd += ["-map", "0:a"]
+    cmd += [
+        "-ac", "1", "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "48k",
         "-f", "segment", "-segment_time", str(chunk_seconds),
         "-segment_start_number", str(start_index),
         "-reset_timestamps", "1",
@@ -43,7 +56,8 @@ def _start_ffmpeg(stream_url: str, out_dir: Path, start_index: int,
         frames_dir.mkdir(exist_ok=True)
         frame_start = start_index * chunk_seconds // frames_interval
         cmd += [
-            "-map", "0:v", "-vf", f"fps=1/{frames_interval},scale=640:-2",
+            "-map", "1:v" if second_input else "0:v",
+            "-vf", f"fps=1/{frames_interval},scale=640:-2",
             "-q:v", "4", "-start_number", str(frame_start),
             str(frames_dir / "frame_%06d.jpg"),
         ]
@@ -177,9 +191,14 @@ def run(url: str, info: dict, lang: str | None = None, model: str | None = None,
         p_dl, proc = _start_from_start_pipeline(url, tmp, chunk_seconds,
                                                 cookies_from_browser)
     else:
-        stream_url, _ = ytdl.get_live_audio_url(url, cookies_from_browser,
-                                                want_video=want_video)
-        proc = _start_ffmpeg(stream_url, tmp, 0, chunk_seconds, capture_interval)
+        stream_url, video_url, _ = ytdl.get_live_audio_url(
+            url, cookies_from_browser, want_video=want_video)
+        if want_video and not video_url:
+            # 純音訊直播:硬要 -map v 會讓 ffmpeg 直接失敗,不如關掉截圖照常總結
+            print(t("run.no_video_track"))
+            capture_interval = 0
+        proc = _start_ffmpeg(stream_url, tmp, 0, chunk_seconds, capture_interval,
+                             video_url=video_url)
 
     next_index = 0          # 下一個待處理的 chunk 編號
     total_started = 0       # 已開出的 chunk 總數(重啟 ffmpeg 時的起始編號)
@@ -370,10 +389,12 @@ def run(url: str, info: dict, lang: str | None = None, model: str | None = None,
                 else:
                     print(t("run.reconnecting"))
                 total_started = next_index
-                stream_url, _ = ytdl.get_live_audio_url(url, cookies_from_browser,
-                                                        want_video=want_video)
+                stream_url, video_url, _ = ytdl.get_live_audio_url(
+                    url, cookies_from_browser, want_video=want_video)
+                if want_video and not video_url:
+                    capture_interval = 0
                 proc = _start_ffmpeg(stream_url, tmp, total_started, chunk_seconds,
-                                     capture_interval)
+                                     capture_interval, video_url=video_url)
             time.sleep(5)
     except KeyboardInterrupt:
         print("\n" + t("run.stopping"))
