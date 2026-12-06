@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+ <title>Field Notes</title>
+ <entry>
+  <title>Notes from the floor</title>
+  <published>2026-12-01T10:00:00Z</published>
+  <link rel="enclosure" type="audio/mpeg" href="https://cdn.example.com/notes.mp3" length="9000000"/>
+ </entry>
+</feed>

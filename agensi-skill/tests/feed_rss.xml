@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+ <channel>
+  <title>Macro Hour</title>
+  <item>
+   <title>Ep. 42 — Rates and the long end</title>
+   <pubDate>Thu, 04 Dec 2026 09:00:00 GMT</pubDate>
+   <itunes:duration>01:47:12</itunes:duration>
+   <enclosure url="https://cdn.example.com/ep42.mp3" type="audio/mpeg" length="51200000"/>
+   <link>https://example.com/ep42</link>
+  </item>
+  <item>
+   <title>Ep. 41 — A text-only post</title>
+   <pubDate>Thu, 27 Nov 2026 09:00:00 GMT</pubDate>
+   <link>https://example.com/ep41</link>
+  </item>
+  <item>
+   <title>Ep. 40 — Chips</title>
+   <pubDate>Thu, 20 Nov 2026 09:00:00 GMT</pubDate>
+   <enclosure url="https://cdn.example.com/ep40.m4a" type="audio/mp4" length="40000000"/>
+  </item>
+ </channel>
+</rss>
