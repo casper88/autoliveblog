@@ -108,20 +108,11 @@ def test_subtitle_body_starting_with_note_is_kept(tmp_path):
     assert "Language: is not a header here" in joined
 
 
-def test_subtitle_track_priority_prefers_original(monkeypatch):
-    """原文軌優先於機翻軌:否則英文影片會被抓成機翻中文,內容先被翻壞一次。"""
-    from autoliveblog.ytdl import SUB_LANGS
-
-    def pick(manual: set[str], auto: set[str]) -> list[str]:
-        available = manual | auto
-
-        def prefer(pool):
-            head = [l for l in SUB_LANGS if l in pool]
-            return head + sorted(pool - set(head))
-        orig = sorted(k for k in available if k.endswith("-orig"))
-        cand = orig + prefer(manual - set(orig)) + prefer(auto - set(orig))
-        seen: set[str] = set()
-        return [c for c in cand if not (c in seen or seen.add(c))]
+def test_subtitle_track_priority_prefers_original():
+    """字幕軌順序。這個測試原本自己複製了一份排序運算式,所以不管正式程式怎麼
+    錯都測得過——人工字幕會被 automatic_captions 裡的 -orig 軌蓋掉,而這個
+    bug 從 2026-07-25 初版就在。現在直接呼叫正式程式的 candidate_langs。"""
+    from autoliveblog.ytdl import candidate_langs as pick
 
     # 英文影片 + YouTube 自動產生的一堆機翻軌 → 必須挑原文軌
     assert pick(set(), {"en-orig", "zh-Hant", "zh-Hans", "en", "ja"})[0] == "en-orig"
@@ -129,6 +120,18 @@ def test_subtitle_track_priority_prefers_original(monkeypatch):
     assert pick({"en"}, {"zh-Hant", "zh-TW"})[0] == "en"
     # 中文影片仍照偏好語言挑
     assert pick({"zh-TW", "en"}, set())[0] == "zh-TW"
+
+    # 這就是漏掉的那個組合,也是實際會發生的那一個:中文發音的節目,作者上了
+    # 人工 zh-TW,YouTube 另外給一條機器聽寫的 en-orig。-orig 不能越過人工軌,
+    # 否則摘要是從機器英文軌寫出來的——指數點位會整個錯掉。
+    assert pick({"zh-TW"}, {"en-orig", "zh-Hant", "ja"})[0] == "zh-TW"
+    # 人工軌自己帶 -orig 時仍然最優先
+    assert pick({"ja-orig", "en"}, {"en-orig"})[0] == "ja-orig"
+    # 自動軌內部仍然 -orig 優先,人工池空的時候行為不變
+    assert pick(set(), {"zh-TW", "ja-orig"})[0] == "ja-orig"
+    # 同一語言同時有人工與自動版本 → 只出現一次,且留在人工的位置
+    cand = pick({"zh-TW"}, {"zh-TW", "en-orig"})
+    assert cand[0] == "zh-TW" and cand.count("zh-TW") == 1
 
 
 def test_dead_fallback_does_not_pin_engine(monkeypatch):
