@@ -46,33 +46,46 @@ def get_info(url: str, cookies_from_browser: str | None = None) -> dict:
         return ydl.extract_info(url, download=False)
 
 
-def download_subtitles(url: str, out_dir: Path,
-                       cookies_from_browser: str | None = None) -> Path | None:
-    """下載官方或自動字幕(vtt),回傳檔案路徑;沒有字幕回傳 None。
+def candidate_langs(manual: set[str], auto: set[str]) -> list[str]:
+    """字幕軌的嘗試順序:人工原文軌 → 其他人工字幕 → 自動原文軌 → 自動機翻軌。
 
-    挑選順序:影片原文軌 → 人工上傳字幕 → 自動(機翻)字幕。
     這個順序很重要:YouTube 為每支影片產生 150+ 個機翻軌,若照偏好語言排序,
     英文影片會被抓成機翻中文軌,內容先被機器翻譯糟蹋一次才送進模型。
-    另外逐語言個別嘗試:機翻軌常被 429 限流,一條失敗不能毀掉全部。"""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    info = get_info(url, cookies_from_browser)
-    vid = info.get("id", "")
-    manual = set(info.get("subtitles") or {}) - {"live_chat"}
-    auto = set(info.get("automatic_captions") or {}) - {"live_chat"}
-    available = manual | auto
+    但 -orig 只能在「各自的池內」優先:它幾乎都來自 automatic_captions,
+    也就是機器聽寫。人工字幕即使不帶 -orig 也比機器軌可信得多——機器軌會把
+    收在 10,002 點的指數寫成 102 點、把附買回講成相反方向的操作,而這正是
+    摘要被閱讀的理由所在。
+
+    這裡刻意是獨立函式而不是內嵌邏輯:原本的測試自己複製了一份排序運算式,
+    所以不管運算式怎麼錯都測得過。測試必須呼叫這一個。"""
 
     def prefer(pool: set[str]) -> list[str]:
         """池內先照偏好語言排,其餘依字母序墊底。"""
         head = [l for l in SUB_LANGS if l in pool]
         return head + sorted(pool - set(head))
 
-    # -orig 是影片原本的語言軌(非翻譯),永遠優先
-    orig = sorted(k for k in available if k.endswith("-orig"))
-    candidates = orig + prefer(manual - set(orig)) + prefer(auto - set(orig))
-    # 去重但保留順序
+    manual_orig = sorted(k for k in manual if k.endswith("-orig"))
+    auto_orig = sorted(k for k in auto if k.endswith("-orig"))
+    ordered = (manual_orig + prefer(manual - set(manual_orig))
+               + auto_orig + prefer(auto - set(auto_orig)))
+    # 去重但保留順序:同時有人工與自動版本的語言,留在人工的位置
     seen: set[str] = set()
-    candidates = [c for c in candidates if not (c in seen or seen.add(c))]
-    for lang in candidates:
+    return [c for c in ordered if not (c in seen or seen.add(c))]
+
+
+def download_subtitles(url: str, out_dir: Path,
+                       cookies_from_browser: str | None = None) -> Path | None:
+    """下載官方或自動字幕(vtt),回傳檔案路徑;沒有字幕回傳 None。
+
+    挑選順序見 candidate_langs。逐語言個別嘗試:機翻軌常被 429 限流,
+    一條失敗不能毀掉全部。"""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    info = get_info(url, cookies_from_browser)
+    vid = info.get("id", "")
+    manual = set(info.get("subtitles") or {}) - {"live_chat"}
+    auto = set(info.get("automatic_captions") or {}) - {"live_chat"}
+
+    for lang in candidate_langs(manual, auto):
         opts = _base_opts(cookies_from_browser) | {
             "skip_download": True,
             "writesubtitles": True,
